@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Billy's Revenge: IES HIZ Edition</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Bangers&display=swap');
+        body { margin: 0; background: #1a1a1a; overflow: hidden; font-family: 'Arial Black', sans-serif; color: white; }
+        canvas { display: block; margin: 0 auto; border: 5px solid #444; }
+        
+        #ui { position: absolute; top: 20px; left: 20px; background: rgba(0,0,0,0.8); padding: 15px; border-radius: 10px; border: 2px solid #f1c40f; pointer-events: none; min-width: 320px; z-index: 10; }
+        
+        #ajustes-container { position: absolute; top: 145px; left: 20px; display: flex; gap: 10px; z-index: 20; }
+        .btn-ajuste { background: #34495e; color: white; border: 2px solid #f1c40f; padding: 5px 12px; cursor: pointer; font-family: 'Bangers'; border-radius: 5px; font-size: 14px; pointer-events: auto; }
+        .btn-ajuste:hover { background: #f1c40f; color: black; }
+
+        #lvl-indicator { position: absolute; top: 20px; right: 20px; background: #c0392b; padding: 10px 20px; border-radius: 10px; font-family: 'Bangers'; font-size: 24px; border: 3px solid white; z-index: 10; }
+        
+        .overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 100; text-align: center; }
+        #start-overlay { display: flex; }
+        
+        .btn { background: #f1c40f; border: none; padding: 12px; margin: 5px; cursor: pointer; font-weight: bold; border-radius: 10px; font-family: 'Bangers'; font-size: 18px; width: 280px; }
+        .btn:hover { background: #fff; transform: scale(1.05); }
+
+        #tienda { background: rgba(44, 62, 80, 0.95); border: 5px solid #f1c40f; width: 450px; padding: 20px; border-radius: 20px; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; z-index: 50; text-align: center; }
+        
+        /* Estilo para la tabla de records */
+        .records-table { background: rgba(255,255,255,0.1); padding: 15px; border-radius: 10px; margin-top: 15px; min-width: 250px; }
+        .record-entry { display: flex; justify-content: space-between; border-bottom: 1px dashed #555; padding: 5px 0; font-family: 'Arial'; font-size: 14px; }
+        .record-gold { color: #f1c40f; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <div>💰 MONEDAS: <span id="pts">0</span> | 🎒 <span id="arma_txt">Plástica</span></div>
+        <div>❤️ VIDA: <span id="vida">100</span>% | 🏫 LUGAR: <span id="lvl_txt">Física</span></div>
+        <div style="color: #2ecc71; margin-top: 5px;">⏱️ TIEMPO: <span id="cronometro">00:00</span></div>
+    </div>
+
+    <div id="ajustes-container">
+        <button class="btn-ajuste" onclick="toggleMusica()" id="btn-mu">🔇 SILENCIAR</button>
+        <button class="btn-ajuste" onclick="location.reload()">🔄 REINICIAR</button>
+    </div>
+
+    <div id="lvl-indicator">CURSO: <span id="cur-lvl">1</span> / 11</div>
+
+    <div id="start-overlay" class="overlay">
+        <h1 style="font-family: 'Bangers'; font-size: 70px; color: #f1c40f; margin-bottom: 0;">BILLY'S REVENGE</h1>
+        <p style="margin-top: 0; color: #aaa;">Vengarse de los profes nunca fue tan divertido</p>
+        <button class="btn" onclick="iniciarJuego()">¡EMPEZAR EL CURSO!</button>
+        <div id="main-records" class="records-table"></div>
+    </div>
+
+    <div id="death-overlay" class="overlay">
+        <h1 style="color: #e74c3c; font-family: 'Bangers'; font-size: 50px;">¡EXPULSADO DEL IES HIZ!</h1>
+        <p id="final-stats"></p>
+        <button class="btn" onclick="location.reload()">REINTENTAR CURSO</button>
+        <div id="death-records" class="records-table"></div>
+    </div>
+
+    <div id="tienda">
+        <h1 style="font-family: 'Bangers'; color: #f1c40f;">MERCADO NEGRO</h1>
+        <div id="armas-tienda"></div>
+        <hr style="border: 1px solid #444; width: 80%;">
+        <button class="btn" onclick="cambiarSkin('maton', 150)">🕶️ SKIN MATÓN (150)</button>
+        <button class="btn" onclick="cambiarSkin('graduado', 300)">🎓 SKIN GRADUADO (300)</button>
+        <button class="btn" onclick="cambiarSkin('deportista', 250)">⚽ SKIN DEPORTISTA (250)</button>
+        <button class="btn" style="background:#7f8c8d; color:white;" onclick="toggleTienda()">CERRAR</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let musicaActiva = true;
+let tiempoInicio;
+let records = JSON.parse(localStorage.getItem('billyRecords')) || [];
+
+function saveRecord(nivelAlcanzado, tiempoStr) {
+    records.push({ nivel: nivelAlcanzado, tiempo: tiempoStr, fecha: new Date().toLocaleDateString() });
+    records.sort((a, b) => b.nivel - a.nivel); // Ordenar por nivel más alto
+    records = records.slice(0, 5); // Guardar solo los 5 mejores
+    localStorage.setItem('billyRecords', JSON.stringify(records));
+}
+
+function displayRecords(containerId) {
+    const container = document.getElementById(containerId);
+    if (records.length === 0) { container.innerHTML = "Aún no hay expedientes guardados."; return; }
+    let html = "<div style='font-family:Bangers; color:#f1c40f; margin-bottom:10px;'>MEJORES EXPEDIENTES</div>";
+    records.forEach((r, i) => {
+        html += `<div class="record-entry">
+            <span>#${i+1} NIVEL ${r.nivel}</span>
+            <span class="record-gold">${r.tiempo}</span>
+        </div>`;
+    });
+    container.innerHTML = html;
+}
+
+displayRecords('main-records');
+
+function playSound(f, t, d, v=0.05) {
+    if(!musicaActiva && t === 'triangle') return;
+    const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+    o.type = t; o.frequency.setValueAtTime(f, audioCtx.currentTime);
+    g.gain.setValueAtTime(v, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime+d);
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+d);
+}
+
+function startMusic() {
+    const notes = [261, 329, 392, 349, 392, 440, 493, 523];
+    let i = 0; setInterval(() => { if (!pausado && musicaActiva) { playSound(notes[i % notes.length], 'triangle', 0.4, 0.02); i++; } }, 200);
+}
+
+function toggleMusica() {
+    musicaActiva = !musicaActiva;
+    document.getElementById("btn-mu").innerText = musicaActiva ? "🔇 SILENCIAR" : "🔊 ACTIVAR";
+}
+
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = 1000; canvas.height = 600;
+
+let pausado = true, frames = 0, nivel = 0;
+let billy = { x: 100, y: 460, w: 50, h: 70, vida: 100, monedas: 0, arma: "Plástica", skin: "normal", vY: 0, agachado: false, hitFrames: 0 };
+let proyectiles = [], ataquesJefe = [], enemigos = [], teclas = {};
+
+const SIMBOLOS = ["+", "-", "÷", "×", "π", "%", "@", "!", "?", "∑", "√"];
+const COLORES_EMPOLLON = ["#e74c3c", "#2ecc71", "#3498db"];
+
+const PROFESORES = [
+    { n: "Prof. Física", colorBody: "#1abc9c", colorTie: "white", hp: 100, bg: "#e7d8b1", deco: "aula" },
+    { n: "Míster Gimnasia", colorBody: "#1c2833", colorTie: "#1c2833", hp: 150, bg: "#85c1e9", deco: "patio" },
+    { n: "Doña Historia", colorBody: "#5d4037", colorTie: "#f4d03f", hp: 200, bg: "#edbb99", deco: "biblioteca" },
+    { n: "Prof. Química", colorBody: "#ffffff", colorTie: "#2ecc71", hp: 250, bg: "#a2d9ce", deco: "lab" },
+    { n: "Miss Inglés", colorBody: "#154360", colorTie: "#e74c3c", hp: 300, bg: "#d6eaf8", deco: "aula" },
+    { n: "Prof. Geografía", colorBody: "#1e8449", colorTie: "#f39c12", hp: 350, bg: "#fcf3cf", deco: "mapa" },
+    { n: "Dra. Biología", colorBody: "#4527a0", colorTie: "#d4e157", hp: 400, bg: "#d4efdf", deco: "jardin" },
+    { n: "Prof. Filosofía", colorBody: "#515a5a", colorTie: "#ecf0f1", hp: 450, bg: "#ebedef", deco: "estatua" },
+    { n: "Don Lengua", colorBody: "#7b1fa2", colorTie: "#ffffff", hp: 550, bg: "#f5b7b1", deco: "letras" },
+    { n: "Don Cálculo", colorBody: "#c0392b", colorTie: "black", hp: 700, bg: "#fad7a0", deco: "pizarra" },
+    { n: "EL DIRECTOR", colorBody: "#5e270e", colorTie: "white", hp: 1500, bg: "#34495e", deco: "despacho" }
+];
+
+let jefeActivo = JSON.parse(JSON.stringify(PROFESORES[0]));
+
+function iniciarJuego() { 
+    document.getElementById('start-overlay').style.display = 'none'; 
+    pausado = false; 
+    tiempoInicio = Date.now();
+    audioCtx.resume(); 
+    startMusic(); 
+}
+window.addEventListener("keydown", e => { teclas[e.code] = true; if(e.code === "KeyP") toggleTienda(); });
+window.addEventListener("keyup", e => teclas[e.code] = false);
+
+function toggleTienda() {
+    pausado = !pausado;
+    document.getElementById("tienda").style.display = pausado ? "block" : "none";
+    let html = "";
+    let n = nivel + 1;
+    if (n >= 3) html += `<button class="btn" onclick="comprar('Lengua', 200)">📖 LIBRO LENGUA (200)</button>`;
+    else html += `<button class="btn" style="background:#444; color:#888;">🔒 LENGUA (NIVEL 3)</button>`;
+    if (n >= 5) html += `<button class="btn" onclick="comprar('Historia', 300)">📜 LIBRO HISTORIA (300)</button>`;
+    else html += `<button class="btn" style="background:#444; color:#888;">🔒 HISTORIA (NIVEL 5)</button>`;
+    if (n >= 7) html += `<button class="btn" onclick="comprar('Economía', 450)">💹 LIBRO ECONOMÍA (450)</button>`;
+    else html += `<button class="btn" style="background:#444; color:#888;">🔒 ECONOMÍA (NIVEL 7)</button>`;
+    if (n >= 9) html += `<button class="btn" onclick="comprar('Mates', 600)">📐 LIBRO MATES (600)</button>`;
+    else html += `<button class="btn" style="background:#444; color:#888;">🔒 MATES (NIVEL 9)</button>`;
+    document.getElementById("armas-tienda").innerHTML = html;
+}
+
+function comprar(arma, precio) { if (billy.monedas >= precio) { billy.monedas -= precio; billy.arma = arma; toggleTienda(); } }
+function cambiarSkin(s, p) { if (billy.monedas >= p) { billy.monedas -= p; billy.skin = s; toggleTienda(); } }
+
+function update() {
+    if (pausado) return;
+    frames++;
+
+    let segTotal = Math.floor((Date.now() - tiempoInicio) / 1000);
+    let min = Math.floor(segTotal / 60).toString().padStart(2, '0');
+    let seg = (segTotal % 60).toString().padStart(2, '0');
+    let cronoStr = `${min}:${seg}`;
+    document.getElementById("cronometro").innerText = cronoStr;
+
+    if (billy.hitFrames > 0) billy.hitFrames--;
+    if (teclas["KeyA"] && billy.x > 0) billy.x -= 7;
+    if (teclas["KeyD"] && billy.x < 450) billy.x += 7;
+    billy.agachado = teclas["KeyS"];
+    if ((teclas["KeyW"] || teclas["Space"]) && billy.y >= 460 && !billy.agachado) billy.vY = -21;
+    billy.y += billy.vY; billy.vY += 1.2;
+    if (billy.y >= 460) { billy.y = 460; billy.vY = 0; }
+
+    if (teclas["Space"] && frames % 12 === 0) {
+        playSound(200, 'sawtooth', 0.1, 0.05);
+        let dmg = 7;
+        if (billy.arma === "Lengua") dmg = 20;
+        if (billy.arma === "Historia") dmg = 35;
+        if (billy.arma === "Economía") dmg = 55;
+        if (billy.arma === "Mates") dmg = 80;
+        proyectiles.push({ x: billy.x + 50, y: billy.y + (billy.agachado?40:15), d: dmg, s: billy.skin });
+    }
+
+    if (frames % (Math.max(20, 70 - nivel * 5)) === 0) {
+        let tipo = Math.random() > 0.5 ? "ALTO" : "BAJO";
+        let simbolo = SIMBOLOS[Math.floor(Math.random()*SIMBOLOS.length)];
+        ataquesJefe.push({ x: 800, y: tipo === "ALTO" ? 430 : 510, v: -(9 + nivel), t: tipo, txt: simbolo });
+    }
+
+    proyectiles.forEach((p, i) => {
+        p.x += 16;
+        if (p.x > 750 && p.y > 200) { 
+            jefeActivo.hp -= p.d; proyectiles.splice(i, 1); 
+            if (jefeActivo.hp <= 0) {
+                nivel++;
+                if (nivel < PROFESORES.length) {
+                    jefeActivo = JSON.parse(JSON.stringify(PROFESORES[nivel]));
+                    jefeActivo.maxHp = jefeActivo.hp;
+                    billy.monedas += 150;
+                    playSound(800, 'square', 0.3);
+                } else { 
+                    saveRecord(11, cronoStr);
+                    alert("¡GRADUADO CON HONORES!"); location.reload(); 
+                }
+            }
+        }
+        enemigos.forEach((e, ei) => {
+            if (p.x > e.x && p.x < e.x + 40 && p.y > e.y) {
+                e.hp--; proyectiles.splice(i, 1);
+                if (e.hp <= 0) { enemigos.splice(ei, 1); billy.monedas += 25; playSound(1000, 'square', 0.1); }
+            }
+        });
+    });
+
+    ataquesJefe.forEach((a, i) => {
+        a.x += a.v;
+        let bY = billy.y + (billy.agachado ? 40 : 0), bH = billy.agachado ? 30 : 70;
+        if (a.x < billy.x + 50 && a.x > billy.x && a.y > bY && a.y < bY + bH) {
+            billy.vida -= 10; billy.hitFrames = 20; ataquesJefe.splice(i, 1); playSound(100, 'triangle', 0.2);
+            if (billy.vida <= 0) { 
+                pausado = true; 
+                saveRecord(nivel + 1, cronoStr);
+                document.getElementById("final-stats").innerText = `Llegaste al nivel ${nivel+1} en ${cronoStr}`;
+                displayRecords('death-records');
+                document.getElementById("death-overlay").style.display = "flex"; 
+            }
+        }
+    });
+
+    if (frames % 150 === 0) {
+        let colorAleatorio = COLORES_EMPOLLON[Math.floor(Math.random() * 3)];
+        enemigos.push({ x: 1000, y: 470, hp: 3, c: colorAleatorio });
+    }
+    enemigos.forEach(e => e.x -= 4);
+
+    document.getElementById("pts").innerText = billy.monedas;
+    document.getElementById("vida").innerText = Math.max(0, Math.floor(billy.vida));
+    document.getElementById("lvl_txt").innerText = jefeActivo.n;
+    document.getElementById("arma_txt").innerText = billy.arma;
+    document.getElementById("cur-lvl").innerText = nivel + 1;
+}
+
+function drawBackground() {
+    ctx.fillStyle = jefeActivo.bg; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    if(jefeActivo.deco === "patio") {
+        for(let i=0; i<3; i++) { ctx.beginPath(); ctx.arc(100+i*300, 80, 40, 0, 7); ctx.fill(); ctx.arc(130+i*300, 70, 40, 0, 7); ctx.fill(); }
+        ctx.fillStyle = "#8d6e63"; ctx.fillRect(600, 430, 100, 100); ctx.fillStyle="#4e342e"; ctx.fillRect(620, 460, 30, 40);
+    } else if(jefeActivo.deco === "despacho") {
+        ctx.fillStyle = "#4e342e"; ctx.fillRect(50, 50, 300, 480);
+        ctx.fillStyle = "gold"; for(let j=0; j<5; j++) ctx.fillRect(70, 80 + j*90, 260, 10);
+    } else {
+        ctx.fillStyle = "#a67c52"; ctx.fillRect(50, 480, 80, 50); ctx.fillRect(200, 480, 80, 50);
+        ctx.fillStyle = "rgba(0,0,0,0.1)"; ctx.fillRect(600, 100, 100, 200);
+    }
+}
+
+function draw() {
+    drawBackground();
+    ctx.fillStyle = "#432"; ctx.fillRect(0, 530, canvas.width, 70);
+
+    let h = billy.agachado ? 35 : 70, yP = billy.y + (70 - h);
+    if (billy.hitFrames > 0) { ctx.fillStyle = "#ff0000"; } 
+    else { ctx.fillStyle = billy.skin === "normal" ? "#3498db" : (billy.skin === "maton" ? "black" : "#27ae60"); }
+
+    if (billy.skin === "deportista" && billy.hitFrames === 0) {
+        ctx.fillStyle = "white"; ctx.fillRect(billy.x, yP, 50, h); ctx.fillStyle = "#2ecc71"; ctx.fillRect(billy.x, yP, 15, h); ctx.fillRect(billy.x+35, yP, 15, h);
+    } else { ctx.fillRect(billy.x, yP, 50, h); }
+    
+    ctx.fillStyle = "#f3e0c5"; ctx.fillRect(billy.x + 5, yP - 15, 40, 25);
+    ctx.fillStyle = billy.skin === "maton" ? "red" : "black"; ctx.fillRect(billy.x + 30, yP - 10, 5, 5);
+    if (billy.skin === "graduado") { ctx.fillStyle = "#1e8449"; ctx.fillRect(billy.x-5, yP-25, 60, 10); ctx.fillStyle = "yellow"; ctx.fillRect(billy.x+50, yP-18, 5, 15); }
+
+    proyectiles.forEach(p => {
+        if (p.s === "normal") { ctx.fillStyle = "#d35400"; ctx.fillRect(p.x, p.y, 18, 12); }
+        if (p.s === "maton") { ctx.fillStyle = "black"; ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, 7); ctx.fill(); }
+        if (p.s === "graduado") { ctx.fillStyle = "#1e8449"; ctx.fillRect(p.x, p.y, 20, 5); ctx.fillRect(p.x+5, p.y-5, 10, 5); }
+        if (p.s === "deportista") { ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, 7); ctx.fill(); ctx.strokeStyle="black"; ctx.stroke(); }
+    });
+
+    ctx.fillStyle = jefeActivo.colorBody; ctx.fillRect(750, 200, 160, 330);
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.fillRect(780, 350, 100, 40); 
+    ctx.fillStyle = "black"; ctx.font = "bold 18px Arial"; ctx.fillText("IES HIZ", 800, 375); 
+    ctx.strokeStyle = "gold"; ctx.lineWidth = 2; ctx.strokeRect(780, 350, 100, 40); 
+
+    ctx.fillStyle = "white"; ctx.fillRect(815, 200, 30, 100); 
+    ctx.fillStyle = jefeActivo.colorTie; ctx.fillRect(825, 200, 10, 80); 
+    ctx.fillStyle = "#f3e0c5"; ctx.fillRect(770, 220, 120, 80);
+    ctx.fillStyle = "black"; ctx.fillRect(790, 240, 15, 15); ctx.fillRect(850, 240, 15, 15); ctx.fillRect(810, 280, 40, 5);
+    ctx.fillStyle = "black"; ctx.font = "bold 24px Bangers"; ctx.fillText(jefeActivo.n, 750, 165);
+    ctx.fillStyle = "red"; ctx.fillRect(750, 175, (jefeActivo.hp / PROFESORES[nivel].hp) * 160, 12);
+
+    enemigos.forEach(e => {
+        ctx.fillStyle = e.c; ctx.fillRect(e.x, e.y, 45, 60);
+        ctx.fillStyle = "white"; ctx.fillRect(e.x+5, e.y+10, 35, 15);
+        ctx.fillStyle = "black"; ctx.fillRect(e.x+12, e.y+15, 4, 4); ctx.fillRect(e.x+28, e.y+15, 4, 4);
+        ctx.fillRect(e.x+18, e.y+35, 8, 2);
+    });
+
+    ataquesJefe.forEach(a => {
+        ctx.fillStyle = a.t === "ALTO" ? "#c0392b" : "#7d3c98";
+        ctx.font = "bold 40px Bangers"; ctx.fillText(a.txt, a.x, a.y);
+    });
+
+    update(); requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
